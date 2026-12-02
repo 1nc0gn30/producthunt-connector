@@ -129,7 +129,7 @@
     }
     button.ghost { background: transparent; color: var(--gold); border: 1px solid var(--gold); }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
-    .comment { font-size: 0.95rem; line-height: 1.5; margin: 0 0 14px; }
+    .comment { font-size: 0.95rem; line-height: 1.5; margin: 0 0 14px; overflow-wrap: anywhere; }
     .comment b { font-family: var(--mono); font-size: 12px; color: var(--gold); font-weight: 600; }
     .note { font-family: var(--mono); font-size: 12px; color: var(--mute); line-height: 1.5; }
     a { color: var(--gold); }
@@ -157,6 +157,7 @@
       <button type="button" id="save">Save token</button>
       <button type="button" class="ghost" id="refresh">Refresh listing</button>
       <button type="button" class="ghost" id="simulate-drift">Simulate URL Drift Audit</button>
+      <button type="button" class="ghost" id="copy-view">⧉ Copy Audit Link</button>
     </div>
     <p class="note" id="login-msg"></p>
   </div>
@@ -181,6 +182,7 @@
     <div><a href="https://github.com/1nc0gn30/producthunt-connector" target="_blank" rel="noopener">GitHub Repository</a> • Port 8139</div>
   </footer>
 
+  <script src="ph_share.js"></script>
   <script>
     const rows = document.getElementById("rows");
     const comments = document.getElementById("comments");
@@ -282,8 +284,48 @@
         loginMsg.textContent = `Could not reach local zoth-ph daemon (:8139): ${err && err.message ? err.message : String(err)}`;
       }
     };
-    document.getElementById("refresh").onclick = loadStatus;
-    document.getElementById("simulate-drift").onclick = () => {
+    let currentView = "live";
+    function buildAuditLink() {
+      const q = (typeof PhShare !== "undefined") ? PhShare.buildAuditLink(currentView) : "";
+      return window.location.origin + window.location.pathname + q;
+    }
+    function fallbackCopyAuditLink(link, done) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = link;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "absolute";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (e) { /* clipboard unavailable; link still built */ }
+      if (done) done();
+    }
+    document.getElementById("refresh").onclick = () => { currentView = "live"; loadStatus(); };
+    document.getElementById("copy-view").onclick = () => {
+      const link = buildAuditLink();
+      const btn = document.getElementById("copy-view");
+      const done = () => {
+        const orig = btn.textContent;
+        btn.textContent = "✓ Audit link copied";
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(done).catch(() => fallbackCopyAuditLink(link, done));
+      } else {
+        fallbackCopyAuditLink(link, done);
+      }
+    };
+    function applyAuditViewFromURL() {
+      if (window.__auditViewConsumed || typeof PhShare === "undefined") return;
+      window.__auditViewConsumed = true;
+      if (PhShare.parseAuditView(window.location.search || "") === "simulated") {
+        runSimulatedDrift();
+      }
+    }
+    function runSimulatedDrift() {
       rows.innerHTML = [
         row("name", "ZOTHOS (Simulated GraphQL v2 Snapshot)", "ok"),
         row("votes", "48", "ok"),
@@ -303,8 +345,15 @@
         `<p class="comment"><b>@elena_sec</b> Clean stdlib GraphQL v2 implementation. Mode 0600 secret storage in ~/.config/zothos/producthunt.secret.json is a nice touch.</p>`
       ].join("");
       loginMsg.textContent = "Simulated URL drift audit active (Website + GitHub release tag drift detected).";
-    };
-    loadStatus().catch(err => { rows.innerHTML = row("error", String(err), "bad"); });
+      currentView = "simulated";
+    }
+    document.getElementById("simulate-drift").onclick = runSimulatedDrift;
+    let wantView = null;
+    try { wantView = (typeof PhShare !== "undefined") ? PhShare.parseAuditView(window.location.search || "") : null; } catch (e) { wantView = null; }
+    try { applyAuditViewFromURL(); } catch (e) { /* view links decorative; live status already loading */ }
+    if (wantView !== "simulated") {
+      loadStatus().catch(err => { rows.innerHTML = row("error", String(err), "bad"); });
+    }
   </script>
   
 
